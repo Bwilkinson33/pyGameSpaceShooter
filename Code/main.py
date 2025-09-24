@@ -7,7 +7,8 @@ class Player(pygame.sprite.Sprite):
     def __init__(self, groups):
         super().__init__(groups)
         self.image = pygame.image.load(join('Images', 'player.png')).convert_alpha()
-        self.rect = self.image.get_frect(center = (WINDOW_WIDTH / 2, WINDOW_HEIGHT / 2))
+        self.rect = self.image.get_rect(center = (WINDOW_WIDTH / 2, WINDOW_HEIGHT / 2))
+        self.pos = pygame.Vector2(self.rect.center)
         self.direction = pygame.Vector2()
         self.speed = 300
 
@@ -30,31 +31,26 @@ class Player(pygame.sprite.Sprite):
         self.direction.x = int(keys[pygame.K_RIGHT]) - int(keys[pygame.K_LEFT])
         self.direction.y = int(keys[pygame.K_DOWN]) - int(keys[pygame.K_UP])
         self.direction = self.direction.normalize() if self.direction else self.direction
-        self.rect.center += self.speed * self.direction * dt
-
-        recent_keys = pygame.key.get_just_pressed()
-        if recent_keys[pygame.K_SPACE] and self.can_shoot:
-            Laser(laser_surf, self.rect.midtop, (all_sprites, laser_sprites))
-            self.can_shoot = False
-            self.laser_shoot_time = pygame.time.get_ticks()
-            laser_sound.play()
-
+        self.pos += self.speed * self.direction * dt
+        self.rect.center = round(self.pos.x), round(self.pos.y)
         self.laser_timer()
 
 class Star(pygame.sprite.Sprite):
     def __init__(self, groups, surf):
         super().__init__(groups)
         self.image = surf
-        self.rect = self.image.get_frect(center = (randint(0, WINDOW_WIDTH),randint(0, WINDOW_HEIGHT)))
+        self.rect = self.image.get_rect(center = (randint(0, WINDOW_WIDTH),randint(0, WINDOW_HEIGHT)))
 
 class Laser(pygame.sprite.Sprite):
     def __init__(self, surf, pos, groups):
         super().__init__(groups)
         self.image = surf
-        self.rect = self.image.get_frect(midbottom = pos)
+        self.rect = self.image.get_rect(midbottom = pos)
+        self.pos = pygame.Vector2(self.rect.topleft)
 
     def update(self, dt):
-        self.rect.centery -= 800 * dt
+        self.pos.y -= 800 * dt
+        self.rect.y = round(self.pos.y)
         if self.rect.bottom < 0:
             self.kill()
 
@@ -63,7 +59,8 @@ class Meteor(pygame.sprite.Sprite):
         super().__init__(groups)
         self.original_surf = surf
         self.image = surf
-        self.rect = self.image.get_frect(center = pos)
+        self.rect = self.image.get_rect(center = pos)
+        self.pos = pygame.Vector2(self.rect.center)
         self.start_time = pygame.time.get_ticks()
         self.lifetime = 3000
         self.direction = pygame.Vector2(uniform(-0.5, 0.5),1)
@@ -72,15 +69,15 @@ class Meteor(pygame.sprite.Sprite):
         self.rotation = 0
 
     def update(self, dt):
-        self.rect.center += self.direction * self.speed * dt
-        self.rect.centery += 400 * dt
+        self.pos += self.direction * self.speed * dt
+        self.rect.center = round(self.pos.x), round(self.pos.y)
         if pygame.time.get_ticks() - self.start_time >= self.lifetime:
             self.kill()
 
         # Rotation
         self.rotation += self.rotation_speed * dt
         self.image = pygame.transform.rotozoom(self.original_surf, self.rotation, 1)
-        self.rect = self.image.get_frect(center = self.rect.center)
+        self.rect = self.image.get_rect(center = self.rect.center)
 
 class AnimatedExplosion(pygame.sprite.Sprite):
     def __init__(self, frames, pos, groups):
@@ -88,7 +85,7 @@ class AnimatedExplosion(pygame.sprite.Sprite):
         self.frames = frames
         self.frame_index = 0
         self.image = self.frames[self.frame_index]
-        self.rect = self.image.get_frect(center = pos)
+        self.rect = self.image.get_rect(center = pos)
 
     def update(self, dt):
         self.frame_index += 50 * dt
@@ -115,7 +112,7 @@ def collisions():
 def display_score():
     current_time = pygame.time.get_ticks() // 100
     text_surf = font.render(str(current_time), True, (240,240,240))
-    text_rect = text_surf.get_frect(midbottom = (WINDOW_WIDTH / 2, WINDOW_HEIGHT - 50))
+    text_rect = text_surf.get_rect(midbottom = (WINDOW_WIDTH / 2, WINDOW_HEIGHT - 50))
     display_surface.blit(text_surf, text_rect)
     pygame.draw.rect(display_surface, 'white', text_rect.inflate(20, 10).move(0, -8), 5, 10)
 
@@ -134,12 +131,22 @@ laser_surf = pygame.image.load(join('Images', 'laser.png')).convert_alpha()
 font = pygame.font.Font(join('Images', 'Oxanium-Bold.ttf'), 40)
 explosion_frames = [pygame.image.load(join('Images', 'explosion', f'{i}.png')).convert_alpha() for i in range(21)]
 
-laser_sound = pygame.mixer.Sound(join('Audio', 'laser.wav'))
-laser_sound.set_volume(0.4)
-explosion_sound = pygame.mixer.Sound(join('Audio', 'explosion.wav'))
-game_music = pygame.mixer.Sound(join('Audio', 'game_music.wav'))
-game_music.set_volume(0.4)
-game_music.play(loops = -1)
+try:
+    pygame.mixer.init()
+    laser_sound = pygame.mixer.Sound(join('Audio', 'laser.wav'))
+    laser_sound.set_volume(0.4)
+    explosion_sound = pygame.mixer.Sound(join('Audio', 'explosion.wav'))
+    game_music = pygame.mixer.Sound(join('Audio', 'game_music.wav'))
+    game_music.set_volume(0.4)
+    game_music.play(loops = -1)
+except pygame.error:
+    print("Warning: Audio system not available. Running in silent mode.")
+    class DummySound:
+        def play(self): pass
+    laser_sound = DummySound()
+    explosion_sound = DummySound()
+    game_music = DummySound()
+
 
 # Sprites
 all_sprites = pygame.sprite.Group()
@@ -159,6 +166,12 @@ while running:
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
             running = False
+        if event.type == pygame.KEYDOWN:
+            if event.key == pygame.K_SPACE and player.can_shoot:
+                Laser(laser_surf, player.rect.midtop, (all_sprites, laser_sprites))
+                player.can_shoot = False
+                player.laser_shoot_time = pygame.time.get_ticks()
+                laser_sound.play()
         if event.type == meteor_event:
             x, y = randint(0, WINDOW_WIDTH), randint(-200, -100)
             Meteor(meteor_surf, (x, y), (all_sprites, meteor_sprites))
